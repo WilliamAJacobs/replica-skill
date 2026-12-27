@@ -37,6 +37,7 @@ import json
 import os
 import re
 import sys
+from urllib.parse import urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_THEMES = os.path.join(HERE, "themes.json")
@@ -99,9 +100,12 @@ def load_reviews(path):
         kept, dropped, dupes = [], 0, 0
         seen = set()
         for i, raw in enumerate(reader, start=2):
+            if None in raw:
+                dropped += 1
+                continue
             row = {(k or "").strip().lower(): (v or "").strip() for k, v in raw.items()}
             url, text = row.get("url", ""), row.get("text", "")
-            if not url or not text or not re.match(r"^https?://", url):
+            if not url or not text or not valid_url(url):
                 dropped += 1
                 continue
             key = re.sub(r"\W+", " ", text.lower()).strip()
@@ -118,6 +122,18 @@ def load_reviews(path):
                 "text": text,
             })
     return kept, dropped, dupes
+
+
+def valid_url(url):
+    if any(ch.isspace() or ord(ch) < 32 for ch in url):
+        return False
+    try:
+        parsed = urlsplit(url)
+        return (parsed.scheme in ("http", "https") and bool(parsed.hostname)
+                and parsed.username is None and parsed.password is None
+                and (parsed.port is None or 1 <= parsed.port <= 65535))
+    except ValueError:
+        return False
 
 
 def _host(url):
@@ -283,7 +299,7 @@ def main(argv=None):
     try:
         themes, req = load_themes(args.themes)
         reviews, dropped, dupes = load_reviews(args.reviews)
-    except (FeedbackError, OSError, ValueError, KeyError, re.error) as exc:
+    except (FeedbackError, OSError, ValueError, KeyError, re.error, csv.Error) as exc:
         print("reviews: %s" % exc, file=sys.stderr)
         return 2
     if not reviews:

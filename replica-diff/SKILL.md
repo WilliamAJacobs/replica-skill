@@ -41,9 +41,10 @@ python3 parity.py replica/features.csv
 ```
 
 It weights must 3, should 2, could 1, counts partial as half, leaves out
-`skip` rows and rows you added that the original does not have, and prints:
+non-mandatory `skip` rows and rows you added that the original does not have, and prints:
 the score, must-haves done of total, each area weakest first, and the missing
-list in build order. Must-haves not done means not shippable, and it says so.
+list in build order. Must-haves not done means not shippable, including skipped mandatory features.
+Use `--require-ready` to enforce mandatory completion, valid inputs, and an 80+ feature score at deployment.
 
 ## Step 2: layout diff
 

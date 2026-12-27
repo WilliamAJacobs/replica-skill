@@ -19,7 +19,8 @@ case and in short form (#06f matches #0066ff). File and folder names are
 checked as well as contents.
 
 Skipped: .git, node_modules, build output folders, lock files, binary files,
-and the replica/ planning folder (where the original's name belongs). Pass
+and the replica/ planning folder (where the original's name belongs). Linked
+files and directories outside these exclusions are refused rather than read. Pass
 --include-replica to check that too, for example if it sits inside public/.
 """
 
@@ -28,6 +29,7 @@ import json
 import os
 import re
 import sys
+import stat
 
 SKIP_DIRS = {".git", "node_modules", ".next", ".nuxt", ".svelte-kit", "dist", "build",
              "out", ".vercel", ".turbo", ".cache", "coverage", "__pycache__", ".venv",
@@ -64,22 +66,30 @@ def build_patterns(avoid, domains):
     return pats
 
 
+class SweepError(Exception):
+    pass
+
+
 def is_binary(path):
     if os.path.splitext(path)[1].lower() in BINARY_EXT:
         return True
     try:
         with open(path, "rb") as fh:
             return b"\0" in fh.read(4096)
-    except OSError:
-        return True
+    except OSError as exc:
+        raise SweepError("cannot read %s: %s" % (path, exc)) from exc
 
 
 def sweep(root, avoid=(), domains=(), colors=(), include_replica=False, max_size=2_000_000):
     pats = build_patterns(avoid, domains)
-    cols = {norm_hex(c) for c in colors if HEX.fullmatch(c.strip())}
+    cols = {norm_hex(c.strip()) for c in colors if HEX.fullmatch(c.strip())}
     hits = []
     root = os.path.abspath(root)
-    for dirpath, dirnames, filenames in os.walk(root):
+    if not os.path.isdir(root) or os.path.islink(root):
+        raise SweepError("scan root must be an existing, non-symlink directory")
+    def walk_error(exc):
+        raise SweepError("cannot scan directory: %s" % exc)
+    for dirpath, dirnames, filenames in os.walk(root, onerror=walk_error, followlinks=False):
         rel_dir = os.path.relpath(dirpath, root)
         keep = []
         for d in dirnames:
@@ -87,6 +97,8 @@ def sweep(root, avoid=(), domains=(), colors=(), include_replica=False, max_size
                 continue
             if d == "replica" and rel_dir == "." and not include_replica:
                 continue
+            if os.path.islink(os.path.join(dirpath, d)):
+                raise SweepError("linked directory cannot be audited: %s" % os.path.join(rel_dir, d))
             keep.append(d)
         dirnames[:] = sorted(keep)
         for d in dirnames:
@@ -105,12 +117,15 @@ def sweep(root, avoid=(), domains=(), colors=(), include_replica=False, max_size
                     hits.append({"file": rel, "line": 0, "kind": "path", "match": label,
                                  "text": "file name"})
             try:
-                if os.path.getsize(path) > max_size or is_binary(path):
+                info = os.lstat(path)
+                if not stat.S_ISREG(info.st_mode):
+                    raise SweepError("cannot audit linked or special file: %s" % rel)
+                if info.st_size > max_size or is_binary(path):
                     continue
                 with open(path, encoding="utf-8", errors="replace") as fh:
                     lines = fh.readlines()
-            except OSError:
-                continue
+            except OSError as exc:
+                raise SweepError("cannot read %s: %s" % (rel, exc)) from exc
             for i, line in enumerate(lines, 1):
                 for kind, label, rx in pats:
                     if rx.search(line):
@@ -168,7 +183,11 @@ def main(argv=None):
         print("sweep: nothing to look for. Pass --avoid with the original app's name.",
               file=sys.stderr)
         return 2
-    hits = sweep(args.root, avoid, domains, colors, args.include_replica)
+    try:
+        hits = sweep(args.root, avoid, domains, colors, args.include_replica)
+    except (SweepError, OSError) as exc:
+        print("sweep: %s" % exc, file=sys.stderr)
+        return 2
     print(json.dumps(hits, indent=2) if args.json else render(hits))
     return 1 if hits else 0
 

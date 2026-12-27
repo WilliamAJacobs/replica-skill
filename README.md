@@ -18,6 +18,24 @@ fine print is at the bottom, and the skills enforce it.
 
 ## Install
 
+### WilliamAJacobs fork: v1.1.0
+
+This fork preserves the eleven original skills and adds the fixes and
+regression tests described in [AUDIT.md](AUDIT.md). For the hardened version,
+use Claude Code:
+
+```
+/plugin marketplace add WilliamAJacobs/replica-skill
+/plugin install replica-skill@replica-skill
+```
+
+For manual installation, obtain the skill folders from this fork, not the
+upstream repository. In Claude's web interface, upload individual ZIPs
+containing each skill folder and its supporting files where custom skills are
+available. A pasted repository URL alone is not proof of installation.
+
+### Original upstream instructions
+
 Paste this into Claude:
 
 ```
@@ -134,8 +152,9 @@ edge maps and compares where things are, so your new colours do not count
 against you. It tells you which regions differ, in the original's pixels.
 
 **`parity.py`** weights must, should and could, counts partial as half, and
-never scores what you left out on purpose or what you added. Missing
-must-haves means not shippable, and it says so.
+excludes optional skips or added features. Skipped mandatory features
+remain incomplete. The deployment gate uses `--require-ready` to enforce
+completion and an 80+ feature score.
 
 **`reviews.py`** drops every review without a link. Every quote it prints is
 copied from a row you gave it, with that row's URL. Themes with under three

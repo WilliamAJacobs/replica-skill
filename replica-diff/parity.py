@@ -20,7 +20,7 @@ The CSV has these columns (extra columns are ignored):
     notes      anything. For skip, say why ("licensed content, out of scope")
 
 Weights: must 3, should 2, could 1. yes counts 1, partial 0.5, no 0.
-skip and rows where original is "no" (features you added) are left out of the
+Non-mandatory skip rows and rows where original is "no" (features you added) are left out of the
 score and listed separately, so the number only ever measures parity.
 
 With --visual, the layout scores from imgdiff.py --json are averaged and
@@ -44,7 +44,7 @@ class MatrixError(Exception):
 
 def load(path):
     with open(path, newline="", encoding="utf-8-sig") as fh:
-        reader = csv.DictReader(fh)
+        reader = csv.DictReader(fh, strict=True)
         if reader.fieldnames is None:
             raise MatrixError("%s is empty" % path)
         fields = [f.strip().lower() for f in reader.fieldnames]
@@ -55,6 +55,8 @@ def load(path):
                                   % (path, need))
         rows = []
         for i, raw in enumerate(reader, start=2):
+            if None in raw:
+                raise MatrixError("line %d: too many CSV fields" % i)
             row = {(k or "").strip().lower(): (v or "").strip() for k, v in raw.items()}
             if not row.get("feature"):
                 continue
@@ -77,11 +79,13 @@ def score(rows):
             continue
         if clone == "skip":
             skipped.append(row)
-            continue
+            if WEIGHT.get(prio) != 3:
+                continue
+            problems.append("line %d: mandatory feature cannot be skipped" % row["line"])
         if prio not in WEIGHT:
             problems.append("line %d: priority '%s' is not must/should/could, counted as could"
                             % (row["line"], row.get("priority", "")))
-        if clone not in CREDIT:
+        if clone not in CREDIT and clone != "skip":
             problems.append("line %d: clone '%s' is not yes/partial/no/skip, counted as no"
                             % (row["line"], row.get("clone", "")))
         w = WEIGHT.get(prio, 1)
@@ -180,7 +184,7 @@ def render(result, markdown=False):
                                              m["feature"], m["clone"], note))
     if result["skipped"]:
         out.append("")
-        out.append("%sLeft out on purpose (not scored)" % h)
+        out.append("%sMarked skipped (mandatory skips still count as missing)" % h)
         for m in result["skipped"]:
             out.append("- %s: %s" % (m["feature"], m["notes"] or "no reason given, add one"))
     if result["extras"]:
@@ -209,16 +213,22 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--markdown", action="store_true")
     ap.add_argument("--fail-under", type=float)
+    ap.add_argument("--require-ready", action="store_true",
+                    help="fail unless all mandatory features are done and feature score is at least 80")
     args = ap.parse_args(argv)
     try:
         result = combine(score(load(args.matrix)), visual_scores(args.visual))
-    except (MatrixError, OSError, ValueError) as exc:
+    except (MatrixError, OSError, ValueError, csv.Error) as exc:
         print("parity: %s" % exc, file=sys.stderr)
         return 2
     if args.json:
         print(json.dumps(result, indent=2))
     else:
         print(render(result, markdown=args.markdown))
+    if args.require_ready and (not result["counted"] or result["problems"]
+                               or result["must_have_done"] != result["must_have_total"]
+                               or result["feature_score"] < 80):
+        return 1
     if args.fail_under is not None and result["overall"] < args.fail_under:
         return 1
     return 0

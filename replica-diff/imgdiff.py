@@ -136,6 +136,8 @@ def read_png(path):
     if ihdr is None:
         raise PngError("%s has no IHDR chunk" % path)
     width, height, depth, color, _comp, _filt, interlace = ihdr
+    if width < 1 or height < 1:
+        raise PngError("PNG dimensions must be positive")
     if interlace:
         raise PngError("%s is interlaced. Re-save it without interlacing "
                        "(on a Mac: sips -s format png in.png --out out.png)" % path)
@@ -277,7 +279,10 @@ def compare(img_a, img_b, mode="layout", width=480, cols=12, tolerance=24,
     """Compare two decoded images. Returns (report dict, diff rows)."""
     wa, ha, _ = img_a
     wb, hb, _ = img_b
+    if width < 1 or cols < 1 or cols > 4096 or not 0 <= tolerance <= 255:
+        raise ValueError("width and columns must be positive, columns <= 4096, tolerance 0..255")
     target = min(width, wa, wb)
+    cols = min(cols, target)
     a = to_width(img_a, target)
     b = to_width(img_b, target)
     w = target
@@ -315,7 +320,8 @@ def compare(img_a, img_b, mode="layout", width=480, cols=12, tolerance=24,
         score = 100.0 * (1 - changed / float(total))
         report["changed_pixels"] = changed
         # Summarise pixel hits as grid regions so the report stays readable.
-        cell = max(1, w // cols)
+        cell = max(1, math.ceil(w / cols))
+        cols = math.ceil(w / cell)
         n_rows = int(math.ceil(h / float(cell)))
         flags = [[False] * cols for _ in range(n_rows)]
         for r in range(n_rows):
@@ -331,7 +337,8 @@ def compare(img_a, img_b, mode="layout", width=480, cols=12, tolerance=24,
     else:
         ea = edges(ga, edge_threshold)
         eb = edges(gray(rb), edge_threshold)
-        cell = max(1, w // cols)
+        cell = max(1, math.ceil(w / cols))
+        cols = math.ceil(w / cell)
         n_rows = int(math.ceil(h / float(cell)))
         flags = [[False] * cols for _ in range(n_rows)]
         sims = []
@@ -340,7 +347,7 @@ def compare(img_a, img_b, mode="layout", width=480, cols=12, tolerance=24,
                 y0, y1 = r * cell, min(h, (r + 1) * cell)
                 x0, x1 = c * cell, min(w, (c + 1) * cell)
                 area = (y1 - y0) * (x1 - x0)
-                if area <= 0:
+                if y1 <= y0 or x1 <= x0 or area <= 0:
                     continue
                 da = sum(sum(ea[y][x0:x1]) for y in range(y0, y1)) / float(area)
                 db = sum(sum(eb[y][x0:x1]) for y in range(y0, y1)) / float(area)
@@ -428,10 +435,13 @@ def main(argv=None):
     ap.add_argument("--fail-under", type=float,
                     help="exit 1 when the score is below this")
     args = ap.parse_args(argv)
+    if args.width < 1 or not 1 <= args.cols <= 4096 or not 0 <= args.tolerance <= 255:
+        print("imgdiff: invalid width, columns or tolerance", file=sys.stderr)
+        return 2
     try:
         a = read_png(args.original)
         b = read_png(args.clone)
-    except (PngError, OSError, zlib.error) as exc:
+    except (PngError, OSError, zlib.error, struct.error, ValueError) as exc:
         print("imgdiff: %s" % exc, file=sys.stderr)
         return 2
     report, diff = compare(a, b, mode=args.mode, width=args.width, cols=args.cols,
