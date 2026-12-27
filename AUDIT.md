@@ -21,6 +21,8 @@ Run `python3 -m unittest discover -s tests -v` from the repository root.
 The suite includes the 57 original tests plus 10 regression tests.
 The GitHub Actions workflow runs on pushes, pull requests and manual dispatch
 with read-only repository permissions and Python 3.8, 3.12 and 3.13.
+The legacy 3.8 test uses Ubuntu 22.04 because Ubuntu 26.04 does not
+provide that interpreter; use a supported Python release for new projects.
 
 The Python utilities use the standard library; none requires network access.
 The URL checks validate syntax, not the existence or authenticity of reviews.
